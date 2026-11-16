@@ -1,32 +1,39 @@
-# CNN Handwritten Digit Recognition on MNIST
+# CNN for MNIST Handwritten Digit Recognition
 
-[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
-[![Jupyter](https://img.shields.io/badge/Jupyter-Notebook-orange.svg)](https://jupyter.org/)
+English | [简体中文](README.zh-CN.md)
 
-A CNN for classifying MNIST handwritten digits. The model reaches about **99.4%** test accuracy and supports GPU acceleration and mixed-precision training.
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c.svg)](https://pytorch.org/)
+[![Jupyter](https://img.shields.io/badge/Jupyter-Notebook-f37626.svg)](https://jupyter.org/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-All code is in a single Jupyter Notebook so it's easy to review and reproduce.
-
-## Contents
-
-- [Overview](#overview)
-- [Dataset](#dataset)
-- [Model Architecture](#model-architecture)
-- [Training](#training)
-- [Results](#results)
-- [Usage](#usage)
-- [Files](#files)
+A compact convolutional neural network for classifying handwritten digits in the MNIST dataset. The model reaches **99.41%** test accuracy after 12 epochs and **99.38%** at the end of a 50-epoch run. Everything lives in one Jupyter Notebook, so the full pipeline can be reviewed and reproduced by running all cells.
 
 ## Overview
 
-MNIST is a classic handwritten digit dataset: 60,000 training images and 10,000 test images, each 28×28 grayscale. This project builds a CNN in PyTorch for high-accuracy digit recognition.
+MNIST contains 60,000 training images and 10,000 test images of handwritten digits (0–9), each 28×28 pixels in grayscale. It is small enough to train on a single GPU in minutes, yet it covers the complete workflow of an image classification project: data loading, normalization, model design, training, evaluation, and error analysis.
 
-## Dataset
+The notebook walks through this pipeline in order:
 
-Downloaded automatically via `torchvision.datasets.MNIST` and preprocessed:
+```mermaid
+flowchart LR
+    A[Download MNIST] --> B["Normalize<br/>mean 0.1307, std 0.3081"]
+    B --> C["DataLoader<br/>batch size 2048"]
+    C --> D["CNN<br/>3 conv blocks"]
+    D --> E["Train 50 epochs<br/>Adam + StepLR"]
+    E --> F["Evaluate<br/>accuracy, confusion matrix"]
+    F --> G["Save weights<br/>best and final"]
+    G --> H[Predict single images]
+```
 
-- Converted to tensors (`ToTensor()`)
-- Normalized: mean 0.1307, std 0.3081
+### Dataset
+
+| Split | Images | Use |
+| --- | --- | --- |
+| Training | 60,000 | Parameter updates |
+| Test | 10,000 | Evaluation only |
+
+Images are converted to tensors and normalized with the MNIST channel statistics:
 
 ```python
 transform = transforms.Compose([
@@ -35,91 +42,151 @@ transform = transforms.Compose([
 ])
 ```
 
-## Model Architecture
+The dataset is downloaded automatically to `./data` on first run.
 
-| Layer | Parameters |
-|---------------------|--------------------------------------------------|
-| Conv2d | 1 → 32 channels, 3×3 kernel, padding 1 |
-| BatchNorm2d + ReLU | 32 |
-| MaxPool2d | 2×2 kernel, stride 2 |
-| Conv2d | 32 → 64, 3×3 kernel, padding 1 |
-| BatchNorm2d + ReLU | 64 |
-| MaxPool2d | 2×2 |
-| Conv2d | 64 → 128, 3×3 kernel, padding 1 |
-| BatchNorm2d + ReLU | 128 |
-| MaxPool2d | 2×2 |
-| Dropout | 0.3 |
-| Linear | 128×3×3 = 1152 → 256 |
-| ReLU + Dropout(0.3) | - |
-| Linear | 256 → 10 (10 classes) |
+### Model
 
-## Training
+Three convolution blocks extract features, then two fully connected layers produce the class scores. Batch normalization keeps training stable at a relatively high learning rate, and dropout limits overfitting in the classifier.
 
-- **Batch size**: 2048
-- **Optimizer**: Adam, learning rate 0.001
-- **LR schedule**: StepLR, ×0.1 every 10 epochs
-- **Loss**: cross-entropy
-- **Epochs**: 50
-- **Mixed precision**: `torch.cuda.amp` when a GPU is available
-- **Multi-GPU**: uses all available GPUs via `nn.DataParallel`
+| Stage | Configuration | Output shape |
+| --- | --- | --- |
+| Conv 1 | 1 → 32, 3×3, padding 1 | 32×28×28 |
+| BN + ReLU + MaxPool | 2×2, stride 2 | 32×14×14 |
+| Conv 2 | 32 → 64, 3×3, padding 1 | 64×14×14 |
+| BN + ReLU + MaxPool | 2×2, stride 2 | 64×7×7 |
+| Conv 3 | 64 → 128, 3×3, padding 1 | 128×7×7 |
+| BN + ReLU + MaxPool | 2×2, stride 2 | 128×3×3 |
+| Flatten + Dropout | 0.3 | 1152 |
+| FC 1 + ReLU | 1152 → 256 | 256 |
+| Dropout | 0.3 | 256 |
+| FC 2 | 256 → 10 | 10 |
 
-## Results
+Total trainable parameters: about 0.39 M.
 
-### Training
+### Training setup
 
-- About **5 minutes** on a Tesla T4 (batch size 2048)
-- Best test accuracy: **99.41%** (epoch 12)
-- Final test accuracy: **99.38%** (epoch 50)
+| Item | Value |
+| --- | --- |
+| Loss | Cross entropy |
+| Optimizer | Adam, learning rate 0.001 |
+| LR schedule | StepLR, ×0.1 every 10 epochs |
+| Batch size | 2048 |
+| Epochs | 50 |
+| Mixed precision | Enabled when CUDA is available |
+| Multi-GPU | `nn.DataParallel` when more than one GPU is present |
 
-### Classification report (test set)
+Each epoch prints training loss, training accuracy, test loss, test accuracy, and elapsed time. Whenever test accuracy improves, the weights are saved to `mnist_cnn_best.pth`.
+
+### Results
+
+Reference run on a Tesla T4:
+
+| Metric | Value |
+| --- | --- |
+| Best test accuracy | 99.41% (epoch 12) |
+| Final test accuracy | 99.38% (epoch 50) |
+| Final test loss | 0.0188 |
+| Training time | 5 min 11 s for 50 epochs |
+
+Per-class scores on the test set are all at or above 0.99 precision and recall, so the remaining errors are spread thinly across the digit pairs.
+
+The notebook also plots loss and accuracy curves and renders a 10×10 confusion matrix, which makes misclassified digit pairs easy to spot.
+
+## Dependencies
+
+| Package | Purpose |
+| --- | --- |
+| Python 3.11+ | Runtime |
+| PyTorch | Model, training, mixed precision |
+| torchvision | MNIST download and transforms |
+| NumPy | Array operations and top-k sorting |
+| Matplotlib | Sample grid, curves, confusion matrix |
+| scikit-learn | Confusion matrix and classification report |
+| Jupyter Notebook | Execution environment |
+
+Install with pip:
+
+```bash
+pip install torch torchvision numpy matplotlib scikit-learn notebook
+```
+
+For GPU training, install the PyTorch build that matches your CUDA version. See the [PyTorch install guide](https://pytorch.org/get-started/locally/).
+
+## Project Structure
 
 ```
-              precision    recall  f1-score   support
-           0       0.99      1.00      0.99       980
-           1       0.99      1.00      1.00      1135
-           2       0.99      1.00      0.99      1032
-           3       0.99      0.99      0.99      1010
-           4       0.99      0.99      0.99       982
-           5       0.99      0.99      0.99       892
-           6       1.00      0.99      0.99       958
-           7       0.99      0.99      0.99      1028
-           8       0.99      0.99      0.99       974
-           9       0.99      0.98      0.99      1009
-
-    accuracy                           0.99     10000
+CNN-MNIST/
+├── CNN_mnist.ipynb    # Full pipeline: data, model, training, evaluation
+├── README.md          # English documentation (primary)
+├── README.zh-CN.md    # Chinese documentation
+└── LICENSE            # MIT
 ```
 
-### Confusion Matrix
+Generated at runtime and not tracked by Git:
 
-The notebook generates a confusion matrix heatmap after training.
+```
+data/                  # MNIST files downloaded by torchvision
+mnist_cnn_best.pth     # Weights with the highest test accuracy
+mnist_cnn_model.pth    # Weights after the last epoch
+```
 
 ## Usage
 
-### 1. Run Training
+### 1. Clone the repository
 
-Run all cells in the notebook. Each epoch prints loss, accuracy, and time. The best model is saved as `mnist_cnn_best.pth`.
+```bash
+git clone https://github.com/anjuxi/CNN-MNIST.git
+cd CNN-MNIST
+```
 
-### 2. Predict a Single Image
+### 2. Install dependencies
 
-The notebook provides `predict_single_image`, which predicts on a single MNIST image and returns the top 10 classes with confidence scores.
+```bash
+pip install torch torchvision numpy matplotlib scikit-learn notebook
+```
 
-Example:
+### 3. Run the notebook
+
+```bash
+jupyter notebook CNN_mnist.ipynb
+```
+
+Select **Run All**. The first run downloads MNIST into `./data`, trains for 50 epochs, saves the weights, and produces the plots and classification report. On CPU the run is considerably slower than on GPU, but it still completes.
+
+A note on plotting: the notebook sets `SimHei` as the Matplotlib font so Chinese labels render correctly. On systems without that font, change the font name in the configuration cell or install a Chinese font, otherwise labels may appear as empty boxes.
+
+### 4. Predict a single image
+
+The notebook defines `predict_single_image`, which returns the predicted label, its confidence, and the full probability vector:
 
 ```python
 pred_label, confidence, probs = predict_single_image(model, image, device)
 ```
 
-## Files
+`image` is a single tensor of shape `1×28×28`, for example `test_dataset[0][0]`. The function switches the model to evaluation mode and runs under `torch.no_grad()`. The final cells demonstrate this on five randomly selected test images and print the top-10 probabilities for each.
 
-- `CNN_mnist.ipynb` — full project code: data loading, model definition, training, evaluation, and visualization.
+### 5. Load saved weights
+
+```python
+model = CNN()
+model.load_state_dict(torch.load('mnist_cnn_best.pth', map_location=device))
+model.to(device)
+model.eval()
+```
+
+Because checkpoints are saved from `model.module` when `DataParallel` is active, the state dict keys are compatible with a plain `CNN` instance.
+
+## Contributing
+
+Issues and pull requests are welcome. If you report a bug, include the Python, PyTorch, and CUDA versions plus the full traceback. For changes to training behavior, describe the baseline result and the new result so the comparison is reproducible. Please keep the single-notebook layout; it is intentional.
 
 ## Contact
 
-Email: `anjuxi.ME@outlook.com`
+谙弆悕博士 (Ailan Anjuxi)
 
-SIP: `sip:anjuxi@sip.linphone.org`
+- Email: [anjuxi.ME@outlook.com](mailto:anjuxi.ME@outlook.com)
+- SIP: [sip:anjuxi@sip.linphone.org](sip:anjuxi@sip.linphone.org)
 
----
-**Author**: Ailan Anjuxi
-**License**: MIT
----
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE) for details.
